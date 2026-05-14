@@ -83,7 +83,11 @@ try {
     if ($conn->inTransaction()) {
         $conn->commit();
         error_log("PAYMENT_API: Transaction committed successfully");
-        triggerFirebaseTableUpdate();
+        
+        // Gửi đầy đủ tín hiệu đồng bộ
+        triggerFirebaseTableUpdate();    // Cho Web Admin
+        triggerFirebaseKitchenUpdate();  // Cho App (Màn hình Chi tiết/Lịch sử)
+        triggerFirebasePaymentUpdate($id_hoa_don); // Cho App (Màn hình QR/Thanh toán)
     } else {
         error_log("PAYMENT_API WARNING: No active transaction to commit");
     }

@@ -11,15 +11,15 @@ define('SEPAY_SECRET_KEY', 'spsk_live_t5kau2ENLLSkPBAEcbU13f5dEdvk9SpN');
 
 function connectdb(){
     static $conn = null;
-    $servername = "127.0.0.1";
-    $username = "root";
-    $password = "";
-    $port = 3306; // Đảm bảo port này đúng với XAMPP của bạn (thử đổi sang 3306 nếu vẫn lỗi)
+    $servername = "localhost";
+    $username = "h4546889fc_nguyen2006";
+    $password = "Nguyen12345@";
+    //$port = 3306; // Đảm bảo port này đúng với XAMPP của bạn (thử đổi sang 3306 nếu vẫn lỗi)
 
     if($conn === null){
         try {
             $conn = new PDO(
-                "mysql:host=$servername;port=$port;dbname=web_admin_test;charset=utf8mb4",
+                "mysql:host=$servername;port=$port;dbname=h4546889fc_web_admin_test;charset=utf8mb4",
                 $username,
                 $password
             );
