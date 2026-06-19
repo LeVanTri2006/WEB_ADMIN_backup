@@ -2,7 +2,6 @@
 $pageTitle = "Quản Lý Khách Hàng";
 $activePage = "customers";
 
-// Giả lập dữ liệu khách hàng (Mock Data)
 $tiers = ["standard" => "Thường", "silver" => "Bạc", "gold" => "Vàng", "platinum" => "Kim Cương"];
 $tierColors = [
     "standard" => "bg-gray-100 text-gray-700",
@@ -11,44 +10,88 @@ $tierColors = [
     "platinum" => "bg-purple-100 text-purple-700",
 ];
 
+/**
+ * Phân hạng thành viên theo tổng chi tiêu (VNĐ) đã thanh toán:
+ *   0         – < 2,000,000  : standard (Thường)
+ *   2,000,000 – < 5,000,000  : silver   (Bạc)
+ *   5,000,000 – < 10,000,000 : gold     (Vàng)
+ *  >= 10,000,000             : platinum (Kim Cương)
+ */
+function tinhHang(int $tong): string {
+    if ($tong >= 10_000_000) return 'platinum';
+    if ($tong >=  5_000_000) return 'gold';
+    if ($tong >=  2_000_000) return 'silver';
+    return 'standard';
+}
+
 include_once "../model/connect_db.php";
 
 $customers = [];
 try {
     $conn = connectdb();
+
+    // Lấy tổng chi tiêu CHỈ từ hoá đơn đã thanh toán (không tính đơn huỷ)
     $sql = "
-        SELECT 
-            k.uid_firebase, 
-            k.ho_ten, 
-            k.email, 
-            k.so_dien_thoai, 
-            k.hang_thanh_vien, 
+        SELECT
+            k.uid_firebase,
+            k.ho_ten,
+            k.email,
+            k.so_dien_thoai,
+            k.hang_thanh_vien,
             k.ngay_dang_ky,
-            COUNT(IF(h.trang_thai_don != 'huy', h.id_hoa_don, NULL)) as so_don_hang,
-            SUM(IF(h.trang_thai_don != 'huy', h.tong_tien, 0)) as tong_chi_tieu
+            COUNT(CASE
+                WHEN h.trang_thai_don NOT IN ('huy','da_huy')
+                     AND h.trang_thai_thanh_toan = 'da_thanh_toan'
+                THEN h.id_hoa_don END) AS so_don_hang,
+            COALESCE(SUM(CASE
+                WHEN h.trang_thai_don NOT IN ('huy','da_huy')
+                     AND h.trang_thai_thanh_toan = 'da_thanh_toan'
+                THEN h.tong_tien ELSE 0 END), 0) AS tong_chi_tieu
         FROM khach_hang k
         LEFT JOIN hoa_don h ON k.uid_firebase = h.ma_nguoi_dung
         GROUP BY k.uid_firebase, k.ho_ten, k.email, k.so_dien_thoai, k.hang_thanh_vien, k.ngay_dang_ky
-        ORDER BY k.ngay_dang_ky DESC
+        ORDER BY tong_chi_tieu DESC
     ";
     $stmt = $conn->prepare($sql);
     $stmt->execute();
     $result = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    
+
+    // Chuẩn bị câu UPDATE hạng
+    $upStmt = $conn->prepare(
+        "UPDATE khach_hang SET hang_thanh_vien = :hang WHERE uid_firebase = :uid"
+    );
+
     foreach ($result as $row) {
+        $tongChiTieu = (int)$row['tong_chi_tieu'];
+        $hangDung    = tinhHang($tongChiTieu);
+
+        // Tự động cập nhật hạng vào DB nếu khác hiện tại
+        if ($row['hang_thanh_vien'] !== $hangDung) {
+            $upStmt->execute([':hang' => $hangDung, ':uid' => $row['uid_firebase']]);
+        }
+
         $customers[] = [
-            $row['uid_firebase'], 
-            $row['ho_ten'] ?: "Chưa cập nhật", 
-            $row['email'], 
-            $row['so_dien_thoai'] ?: "Chưa cập nhật", 
-            $row['ngay_dang_ky'], 
-            (int)$row['so_don_hang'], 
-            (int)$row['tong_chi_tieu'], 
-            $row['hang_thanh_vien']
+            $row['uid_firebase'],
+            $row['ho_ten'] ?: 'Chưa cập nhật',
+            $row['email'],
+            $row['so_dien_thoai'] ?: 'Chưa cập nhật',
+            $row['ngay_dang_ky'],
+            (int)$row['so_don_hang'],
+            $tongChiTieu,
+            $hangDung,   // dùng hạng vừa tính, không dùng giá trị cũ trong DB
         ];
     }
 } catch (Exception $e) {
-    echo "Lỗi: " . $e->getMessage();
+    error_log('customers.php error: ' . $e->getMessage());
+}
+
+// Đếm KPI theo hạng thực tế
+$kpiCount = ['standard' => 0, 'silver' => 0, 'gold' => 0, 'platinum' => 0];
+$thisMonth = date('Y-m');
+$newThisMonth = 0;
+foreach ($customers as $c) {
+    $kpiCount[$c[7]] = ($kpiCount[$c[7]] ?? 0) + 1;
+    if (substr($c[4], 0, 7) === $thisMonth) $newThisMonth++;
 }
 
 ?>
@@ -76,10 +119,11 @@ try {
         <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
             <?php
             $kpiCustomers = [
-                ["Tổng Khách Hàng", "all", count($customers), "gradient-primary"],
-                ["Hạng Kim Cương", "platinum", 1, "gradient-purple"],
-                ["Hạng Vàng", "gold", 2, "gradient-gold"],
-                ["Khách Mới (Tháng)", "standard", 3, "gradient-blue"],
+                ["Tổng Khách Hàng", "all",      count($customers),        "gradient-primary"],
+                ["Hạng Kim Cương",  "platinum", $kpiCount['platinum'],    "gradient-purple"],
+                ["Hạng Vàng",       "gold",     $kpiCount['gold'],        "gradient-gold"],
+                ["Hạng Bạc",        "silver",   $kpiCount['silver'],      "gradient-blue"],
+                ["Khách Mới (Tháng)","all",     $newThisMonth,            "gradient-teal"],
             ];
             foreach($kpiCustomers as [$label, $key, $cnt, $grad]): ?>
             <button @click="filterTier='<?= $key === 'all' ? 'all' : $key ?>'"
@@ -157,7 +201,13 @@ try {
                             <?= number_format($spent, 0, ',', '.') ?> ₫
                         </td>
                         <td class="px-6 py-4 text-center">
-                            <span class="badge <?= $tierColors[$tier] ?> shadow-sm"><?= $tiers[$tier] ?></span>
+                            <?php
+                            $icons = ['standard'=>'⭐','silver'=>'🥈','gold'=>'🥇','platinum'=>'💎'];
+                            $thresholds = ['standard'=>'0đ','silver'=>'2 triệu','gold'=>'5 triệu','platinum'=>'10 triệu'];
+                            ?>
+                            <span class="badge <?= $tierColors[$tier] ?> shadow-sm" title="Từ <?= $thresholds[$tier] ?>">
+                                <?= $icons[$tier] ?> <?= $tiers[$tier] ?>
+                            </span>
                         </td>
                         <td class="px-6 py-4 text-center">
                             <div class="flex items-center justify-center gap-1">

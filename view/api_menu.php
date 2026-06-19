@@ -31,10 +31,14 @@ foreach ($result as &$item) {
     $item['gia_ban'] = (int)$item['gia_ban'];
     // Giữ nguyên trang_thai là chuỗi (dang_ban/tam_dung) để app dễ xử lý
     
-    // Thêm dòng này để nối link ảnh
+    // Thêm dòng này để nối link ảnh động theo tên miền hiện tại (ngrok, localhost, v.v)
     if (!empty($item['duong_dan_anh'])) {
-        //$item['duong_dan_anh'] = "http://10.0.2.2/WEB_ADMIN-main/view/" . $item['duong_dan_anh'];
-        $item['duong_dan_anh'] = "http://192.168.2.147/web_admin/view/" . $item['duong_dan_anh'];
+        // Ưu tiên kiểm tra HTTP_X_FORWARDED_PROTO do ngrok sử dụng
+        $protocol = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') || 
+                    (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https') 
+                    ? "https" : "http";
+        $host = $_SERVER['HTTP_HOST']; // tự động lấy tên miền ngrok hoặc IP
+        $item['duong_dan_anh'] = $protocol . "://" . $host . "/WEB_ADMIN-main/view/" . $item['duong_dan_anh'];
     }
 }
 

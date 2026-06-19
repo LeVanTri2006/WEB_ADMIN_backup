@@ -2,6 +2,15 @@
 require_once __DIR__ . '/../model/connect_db.php';
 $conn = connectdb();
 
+// Tự động hủy đơn hàng chờ thanh toán quá 10 phút
+$stmtCancel = $conn->prepare("
+    UPDATE hoa_don 
+    SET trang_thai_don = 'huy', ghi_chu_thanh_toan = 'Hủy tự động do quá thời gian thanh toán'
+    WHERE trang_thai_don = 'cho_thanh_toan' 
+    AND TIMESTAMPDIFF(MINUTE, thoi_gian_tao, NOW()) >= 10
+");
+$stmtCancel->execute();
+
 $pageTitle = "Quản Lý Đơn Hàng";
 $activePage = "orders";
 
@@ -20,6 +29,7 @@ $orders = [];
 $counts = [
     "all" => 0,
     "PENDING" => 0,
+    "WAITING_PAYMENT" => 0,
     "PREPARING" => 0,
     "READY" => 0,
     "DELIVERING" => 0,
@@ -32,6 +42,7 @@ foreach ($db_orders as $row) {
     // Map trạng thái đơn hàng và thanh toán
     $status = "PENDING";
     switch ($row['trang_thai_don']) {
+        case 'cho_thanh_toan': $status = "WAITING_PAYMENT"; break;
         case 'cho_bep':    $status = "PREPARING"; break;
         case 'dang_nau':   $status = "PREPARING"; break;
         case 'da_xong':    $status = "READY"; break;
@@ -75,13 +86,14 @@ foreach ($db_orders as $row) {
 }
 
 $statusMap = [
-    "PENDING"   => ["bg-yellow-100 text-yellow-700",  "Chờ xác nhận", "⏳"],
-    "PREPARING" => ["bg-blue-100 text-blue-700",      "Đang nấu",     "👨‍🍳"],
-    "READY"     => ["bg-teal-100 text-teal-700",      "Đã nấu xong",  "🛍️"],
-    "DELIVERING"=> ["bg-purple-100 text-purple-700",  "Đang giao",    "🚗"],
-    "COMPLETED" => ["bg-green-100 text-green-700",    "Hoàn thành",   "✅"],
-    "PAID"      => ["bg-gray-100 text-gray-500",      "Đã thanh toán","💳"],
-    "CANCELLED" => ["bg-red-100 text-red-600",        "Đã hủy",       "❌"],
+    "PENDING"         => ["bg-yellow-100 text-yellow-700",  "Chờ xác nhận", "⏳"],
+    "WAITING_PAYMENT" => ["bg-orange-100 text-orange-700",  "Chờ thanh toán", "⏳"],
+    "PREPARING"       => ["bg-blue-100 text-blue-700",      "Đang nấu",     "👨‍🍳"],
+    "READY"           => ["bg-teal-100 text-teal-700",      "Đã nấu xong",  "🛍️"],
+    "DELIVERING"      => ["bg-purple-100 text-purple-700",  "Đang giao",    "🚗"],
+    "COMPLETED"       => ["bg-green-100 text-green-700",    "Hoàn thành",   "✅"],
+    "PAID"            => ["bg-gray-100 text-gray-500",      "Đã thanh toán","💳"],
+    "CANCELLED"       => ["bg-red-100 text-red-600",        "Đã hủy",       "❌"],
 ];
 
 $channelMap = [
@@ -96,11 +108,14 @@ function fmtVND2($n) { return number_format($n, 0, '.', '.') . '₫'; }
 <body class="bg-gray-50" x-data="{
     filterStatus: 'all',
     filterChannel: 'all',
+    searchQuery: '',
     showDetail: false,
+    showQR: false,
     selectedOrder: null,
     orders: [],
     async viewOrder(id) {
         this.showDetail = true;
+        this.showQR = false;
         this.selectedOrder = null;
         try {
             let res = await fetch('api_get_order.php?id=' + id);
@@ -198,6 +213,7 @@ function fmtVND2($n) { return number_format($n, 0, '.', '.') . '₫'; }
             $kpiOrders = [
                 ["Tất cả", "all", $counts['all'], "bg-gray-100 text-gray-700"],
                 ["Chờ xác nhận", "PENDING", $counts['PENDING'], "bg-yellow-100 text-yellow-700"],
+                ["Chờ thanh toán", "WAITING_PAYMENT", $counts['WAITING_PAYMENT'], "bg-orange-100 text-orange-700"],
                 ["Đang nấu", "PREPARING", $counts['PREPARING'], "bg-blue-100 text-blue-700"],
                 ["Đã nấu xong", "READY", $counts['READY'], "bg-teal-100 text-teal-700"],
                 ["Đã thanh toán", "PAID", $counts['PAID'], "bg-gray-100 text-gray-500"],
@@ -224,8 +240,12 @@ function fmtVND2($n) { return number_format($n, 0, '.', '.') . '₫'; }
                 <?php endforeach; ?>
             </div>
             <div class="ml-auto flex items-center gap-3">
-                <input type="text" placeholder="Tìm mã đơn, khách hàng..."
-                       class="px-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 w-64">
+                <div class="relative">
+                    <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none">🔍</span>
+                    <input type="text" x-model="searchQuery" placeholder="Tìm mã đơn, bàn, trạng thái..."
+                           class="pl-9 pr-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 w-72 transition">
+                    <button x-show="searchQuery" @click="searchQuery=''" class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-lg leading-none" title="Xóa tìm kiếm">&times;</button>
+                </div>
                 <button class="px-4 py-2.5 border border-gray-300 rounded-xl text-sm font-medium hover:bg-gray-50 flex items-center gap-2">
                     📥 Export
                 </button>
@@ -254,8 +274,9 @@ function fmtVND2($n) { return number_format($n, 0, '.', '.') . '₫'; }
                     ?>
                     <tr class="trow"
                         x-show="
-                            (filterStatus === 'all' || filterStatus === '<?= $order['status'] ?>') &&
-                            (filterChannel === 'all' || filterChannel === '<?= $order['channel'] ?>')
+                            (filterStatus  === 'all' || filterStatus  === '<?= $order['status']  ?>') &&
+                            (filterChannel === 'all' || filterChannel === '<?= $order['channel'] ?>') &&
+                            (searchQuery === '' || '<?= strtolower($order['id'] . ' ' . $order['customer'] . ' ' . $order['status']) ?>'.includes(searchQuery.toLowerCase()))
                         ">
                         <td class="px-6 py-4 font-bold text-gray-900 text-sm">#<?= $order['id'] ?></td>
                         <td class="px-6 py-4">
@@ -360,10 +381,14 @@ function fmtVND2($n) { return number_format($n, 0, '.', '.') . '₫'; }
                 <template x-if="selectedOrder">
                     <div class="space-y-6">
                         <!-- Info -->
-                        <div class="grid grid-cols-2 gap-4 text-sm bg-orange-50 rounded-xl p-4 border border-orange-100">
+                        <div class="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm bg-orange-50 rounded-xl p-4 border border-orange-100">
                             <div>
                                 <p class="text-orange-700/70 mb-1 font-medium">Bàn / Khách</p>
                                 <p class="font-extrabold text-orange-900" x-text="selectedOrder.tableName"></p>
+                            </div>
+                            <div>
+                                <p class="text-orange-700/70 mb-1 font-medium">Tài khoản đặt</p>
+                                <p class="font-extrabold text-orange-900" x-text="selectedOrder.ten_tai_khoan"></p>
                             </div>
                             <div>
                                 <p class="text-orange-700/70 mb-1 font-medium">Thời gian tạo</p>
@@ -372,6 +397,10 @@ function fmtVND2($n) { return number_format($n, 0, '.', '.') . '₫'; }
                             <div>
                                 <p class="text-orange-700/70 mb-1 font-medium">Trạng thái</p>
                                 <span class="px-2 py-1 bg-white text-orange-600 rounded text-xs font-bold shadow-sm" x-text="selectedOrder.trang_thai_don"></span>
+                            </div>
+                            <div>
+                                <p class="text-orange-700/70 mb-1 font-medium">Thanh toán</p>
+                                <span class="px-2 py-1 bg-white text-orange-600 rounded text-xs font-bold shadow-sm" x-text="selectedOrder.paymentStatus == 'da_thanh_toan' ? 'Đã thanh toán' : 'Chưa thanh toán'"></span>
                             </div>
                             <div>
                                 <p class="text-orange-700/70 mb-1 font-medium">Tổng tiền</p>
@@ -401,13 +430,27 @@ function fmtVND2($n) { return number_format($n, 0, '.', '.') . '₫'; }
                                 </template>
                             </ul>
                         </div>
+                        <!-- QR Code Section -->
+                        <template x-if="showQR">
+                            <div class="mt-4 p-6 bg-white border-2 border-orange-200 rounded-xl flex flex-col items-center justify-center animate-fade-in shadow-inner">
+                                <h4 class="font-extrabold text-xl mb-3 text-orange-600 flex items-center gap-2">📱 Quét Mã Thanh Toán</h4>
+                                <img :src="'https://img.vietqr.io/image/TPBANK-0775109883-compact2.png?amount=' + selectedOrder.tong_tien + '&addInfo=' + selectedOrder.id_hoa_don" class="w-64 h-64 border border-gray-200 rounded-xl p-3 bg-white shadow-sm" alt="QR Code" />
+                                <p class="text-sm text-gray-600 mt-4 text-center bg-gray-50 px-4 py-2 rounded-lg font-medium">Hệ thống sẽ tự động đóng popup và cập nhật trạng thái<br>ngay khi khách hàng chuyển khoản thành công!</p>
+                            </div>
+                        </template>
                     </div>
                 </template>
             </div>
             
             <!-- Footer -->
-            <div class="px-6 py-4 border-t border-gray-100 bg-gray-50 flex justify-end gap-3">
-                <button @click="showDetail = false" class="px-5 py-2.5 bg-white border border-gray-300 rounded-xl text-sm font-bold text-gray-700 hover:bg-gray-100 transition shadow-sm">Đóng Lại</button>
+            <div class="px-6 py-4 border-t border-gray-100 bg-gray-50 flex justify-end gap-3 w-full">
+                <template x-if="selectedOrder && selectedOrder.paymentStatus !== 'da_thanh_toan'">
+                    <div class="flex gap-2 mr-auto">
+                        <button @click="payOrder(selectedOrder.id_hoa_don)" class="px-5 py-2.5 bg-green-500 border border-green-600 rounded-xl text-sm font-bold text-white hover:bg-green-600 transition shadow-sm flex items-center gap-2">💵 Tiền Mặt</button>
+                        <button @click="showQR = true" x-show="!showQR" class="px-5 py-2.5 bg-blue-500 border border-blue-600 rounded-xl text-sm font-bold text-white hover:bg-blue-600 transition shadow-sm flex items-center gap-2">📱 Mã QR</button>
+                    </div>
+                </template>
+                <button @click="showDetail = false" class="px-5 py-2.5 bg-white border border-gray-300 rounded-xl text-sm font-bold text-gray-700 hover:bg-gray-100 transition shadow-sm ml-auto">Đóng Lại</button>
             </div>
         </div>
     </div>

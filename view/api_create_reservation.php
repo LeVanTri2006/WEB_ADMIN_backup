@@ -31,10 +31,11 @@ if (empty($ma_nguoi_dung) || empty($ho_ten) || empty($thoi_gian)) {
 try {
     $conn = connectdb();
     
-    $ma_dat_cho = "RES-" . strtoupper(substr(uniqid(), -6)) . "-" . date('is');
+    // Tạo mã đặt bàn chỉ chứa số sau tiền tố RES (Ví dụ: RES1718015555)
+    $ma_dat_cho = "RES" . time() . rand(10, 99);
     
     $sql = "INSERT INTO dat_ban (ma_dat_cho, ma_nguoi_dung, ho_ten, so_dien_thoai, thoi_gian, so_nguoi, khu_vuc, ghi_chu, tien_dat_coc, ma_chi_nhanh, trang_thai) 
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')";
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'WAITING_PAYMENT')";
     $stmt = $conn->prepare($sql);
     $stmt->execute([
         $ma_dat_cho, 

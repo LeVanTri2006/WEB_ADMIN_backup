@@ -2,8 +2,7 @@
 date_default_timezone_set('Asia/Ho_Chi_Minh');
 
 // ==== CẤU HÌNH SEPAY ====
-define('SEPAY_API_KEY', 'SP-LIVE-LV2B963A');
-define('SEPAY_SECRET_KEY', 'spsk_live_t5kau2ENLLSkPBAEcbU13f5dEdvk9SpN');
+// require_once __DIR__ . '/../config_sepay.php';
 // Thay ten-mien-cua-ban.com bằng tên miền thật của bạn
 //define('BASE_URL_WEB', 'https://ten-mien-cua-ban.com/'); 
 
@@ -12,14 +11,14 @@ define('SEPAY_SECRET_KEY', 'spsk_live_t5kau2ENLLSkPBAEcbU13f5dEdvk9SpN');
 function connectdb(){
     static $conn = null;
     $servername = "localhost";
-    $username = "h4546889fc_nguyen2006";
-    $password = "Nguyen12345@";
-    //$port = 3306; // Đảm bảo port này đúng với XAMPP của bạn (thử đổi sang 3306 nếu vẫn lỗi)
+    $username = "root";
+    $password = "";
+   // $port = 3306; // Đảm bảo port này đúng với XAMPP của bạn (thử đổi sang 3306 nếu vẫn lỗi)
 
     if($conn === null){
         try {
             $conn = new PDO(
-                "mysql:host=$servername;port=$port;dbname=h4546889fc_web_admin_test;charset=utf8mb4",
+                "mysql:host=$servername;dbname=web_admin_test;charset=utf8mb4",
                 $username,
                 $password
             );

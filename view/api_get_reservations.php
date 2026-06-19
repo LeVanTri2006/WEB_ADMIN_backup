@@ -8,6 +8,21 @@ include_once "../model/connect_db.php";
 try {
     $conn = connectdb();
     
+    try {
+        $conn->exec("ALTER TABLE dat_ban ADD COLUMN ngay_tao TIMESTAMP DEFAULT CURRENT_TIMESTAMP");
+    } catch (Exception $e) {}
+    
+    // Tự động hủy đặt bàn chờ thanh toán quá 10 phút
+    try {
+        $stmtCancel = $conn->prepare("
+            UPDATE dat_ban 
+            SET trang_thai = 'CANCELLED'
+            WHERE trang_thai = 'WAITING_PAYMENT' 
+            AND TIMESTAMPDIFF(MINUTE, ngay_tao, NOW()) >= 10
+        ");
+        $stmtCancel->execute();
+    } catch (Exception $e) {}
+    
     $user_id = $_GET['user_id'] ?? '';
     
     if (!empty($user_id)) {

@@ -58,7 +58,9 @@ try {
     ");
     
     // Xác định trạng thái dựa trên phương thức thanh toán
-    $trang_thai_don = 'cho_bep'; // Gửi thẳng xuống bếp luôn theo yêu cầu
+    // Nếu chọn QR -> cho_thanh_toan (chưa gửi xuống bếp)
+    // Nếu chọn Tiền mặt -> cho_bep (gửi xuống bếp luôn)
+    $trang_thai_don = ($phuong_thuc === 'qr') ? 'cho_thanh_toan' : 'cho_bep'; 
     $trang_thai_thanh_toan = 'chua_thanh_toan'; // Chờ webhook cập nhật thành da_thanh_toan
     
     $stmt->execute([

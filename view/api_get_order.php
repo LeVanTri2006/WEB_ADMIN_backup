@@ -18,12 +18,22 @@ if (empty($id_hoa_don)) {
 try {
     $conn = connectdb();
     
+    // Tự động hủy đơn hàng chờ thanh toán quá 10 phút
+    $stmtCancel = $conn->prepare("
+        UPDATE hoa_don 
+        SET trang_thai_don = 'huy', ghi_chu_thanh_toan = 'Hủy tự động do quá thời gian thanh toán'
+        WHERE trang_thai_don = 'cho_thanh_toan' 
+        AND TIMESTAMPDIFF(MINUTE, thoi_gian_tao, NOW()) >= 10
+    ");
+    $stmtCancel->execute();
+    
     // 1. Lấy thông tin chung của hóa đơn
     $stmt = $conn->prepare("
-        SELECT h.*, b.ten_ban, coi.dia_chi 
+        SELECT h.*, b.ten_ban, coi.dia_chi, k.ho_ten as ten_tai_khoan
         FROM hoa_don h
         LEFT JOIN ban_an b ON h.ma_ban = b.ma_ban
         LEFT JOIN customer_order_info coi ON h.id_hoa_don = coi.id_hoa_don COLLATE utf8mb4_unicode_ci
+        LEFT JOIN khach_hang k ON h.ma_nguoi_dung = k.uid_firebase COLLATE utf8mb4_unicode_ci
         WHERE h.id_hoa_don = ?
     ");
     $stmt->execute([$id_hoa_don]);
@@ -59,6 +69,7 @@ try {
 
     // Map trạng thái đơn sang chuẩn Enum của Android
     $statusMap = [
+        'cho_thanh_toan' => 'WAITING_PAYMENT',
         'cho_bep' => 'PREPARING',
         'dang_nau' => 'PREPARING',
         'da_xong' => 'READY',
@@ -86,6 +97,7 @@ try {
         "tong_tien"      => (int)$orderInfo['tong_tien'],
         "thoi_gian_tao"  => $orderInfo['thoi_gian_tao'] ?? date('Y-m-d H:i:s'),
         "tableName"      => $orderInfo['ten_ban'] ?? "Đơn hàng Online",
+        "ten_tai_khoan"  => $orderInfo['ten_tai_khoan'] ?? ($orderInfo['ma_nguoi_dung'] === 'GUEST' ? 'Khách vãng lai' : 'Không có'),
         "items"          => $items,
         "discount"       => 0,
         "eta"            => "25 phút",

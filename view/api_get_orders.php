@@ -15,6 +15,15 @@ if (empty($userId)) {
 try {
     $conn = connectdb();
     
+    // Tự động hủy đơn hàng chờ thanh toán quá 10 phút
+    $stmtCancel = $conn->prepare("
+        UPDATE hoa_don 
+        SET trang_thai_don = 'huy', ghi_chu_thanh_toan = 'Hủy tự động do quá thời gian thanh toán'
+        WHERE trang_thai_don = 'cho_thanh_toan' 
+        AND TIMESTAMPDIFF(MINUTE, thoi_gian_tao, NOW()) >= 10
+    ");
+    $stmtCancel->execute();
+
     // 1. Lấy danh sách hóa đơn của khách hàng
     $stmt = $conn->prepare("
         SELECT h.*, b.ten_ban 

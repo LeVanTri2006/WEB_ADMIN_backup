@@ -2,6 +2,21 @@
 require_once __DIR__ . '/../model/connect_db.php';
 $conn = connectdb();
 
+try {
+    $conn->exec("ALTER TABLE dat_ban ADD COLUMN ngay_tao TIMESTAMP DEFAULT CURRENT_TIMESTAMP");
+} catch (Exception $e) {}
+
+// Tự động hủy đặt bàn chờ thanh toán quá 10 phút
+try {
+    $stmtCancel = $conn->prepare("
+        UPDATE dat_ban 
+        SET trang_thai = 'CANCELLED'
+        WHERE trang_thai = 'WAITING_PAYMENT' 
+        AND TIMESTAMPDIFF(MINUTE, ngay_tao, NOW()) >= 10
+    ");
+    $stmtCancel->execute();
+} catch (Exception $e) {}
+
 $pageTitle = "Lịch Đặt Bàn";
 $activePage = "reservations";
 
@@ -26,7 +41,7 @@ $db_reservations = $stmt->fetchAll(PDO::FETCH_ASSOC);
 $reservations = [];
 $counts = [
     "all" => 0,
-    "PENDING" => 0,
+    "WAITING_PAYMENT" => 0,
     "CONFIRMED" => 0,
     "DA_XEP_BAN" => 0,
     "COMPLETED" => 0,
@@ -34,7 +49,8 @@ $counts = [
 ];
 
 foreach ($db_reservations as $row) {
-    $status = $row['trang_thai'] ?: 'PENDING';
+    $status = $row['trang_thai'] ?: 'WAITING_PAYMENT';
+    if ($status === 'PENDING') $status = 'WAITING_PAYMENT';
     
     $reservations[] = [
         "id"       => $row['ma_dat_cho'],
@@ -54,7 +70,7 @@ foreach ($db_reservations as $row) {
 }
 
 $statusMap = [
-    "PENDING"   => ["bg-yellow-100 text-yellow-700",  "Chờ Cọc", "⏳"],
+    "WAITING_PAYMENT" => ["bg-orange-100 text-orange-700",  "Chờ thanh toán", "⏳"],
     "CONFIRMED" => ["bg-blue-100 text-blue-700",      "Đã Cọc",  "✅"],
     "DA_XEP_BAN"=> ["bg-purple-100 text-purple-700",  "Đã Nhận Bàn", "🪑"],
     "COMPLETED" => ["bg-green-100 text-green-700",    "Hoàn Thành", "🎉"],
@@ -151,7 +167,7 @@ $statusMap = [
 
                         <div class="flex gap-2">
                             <!-- Hành động tùy theo trạng thái -->
-                            <template x-if="res.status === 'PENDING'">
+                            <template x-if="res.status === 'WAITING_PAYMENT'">
                                 <form method="POST" class="inline">
                                     <input type="hidden" name="action" value="update_status">
                                     <input type="hidden" name="ma_dat_cho" :value="res.id">
@@ -184,7 +200,7 @@ $statusMap = [
                                 </form>
                             </template>
 
-                            <template x-if="res.status === 'PENDING' || res.status === 'CONFIRMED'">
+                            <template x-if="res.status === 'WAITING_PAYMENT' || res.status === 'CONFIRMED'">
                                 <form method="POST" class="inline" onsubmit="return confirm('Bạn có chắc chắn muốn hủy đặt bàn này không?');">
                                     <input type="hidden" name="action" value="update_status">
                                     <input type="hidden" name="ma_dat_cho" :value="res.id">
